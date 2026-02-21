@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>DocuMind</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;1,400&family=DM+Mono:wght@300;400&family=Geist:wght@300;400;500&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+    :root{
+      --bg:#fafaf9;
+      --bg2:#f5f4f0;
+      --surface:#ffffff;
+      --border:#e8e6e0;
+      --border2:#d4d0c8;
+      --text:#1a1916;
+      --text2:#6b6860;
+      --text3:#a8a49c;
+      --accent:#2a5bd7;
+      --accent-bg:#eef2fc;
+      --accent-border:#c4d2f5;
+      --highlight:#fff3c4;
+      --highlight-border:#f0d060;
+      --green:#16a34a;
+      --green-bg:#f0fdf4;
+      --red:#dc2626;
+      --red-bg:#fef2f2;
+      --font-serif:'Lora',Georgia,serif;
+      --font-sans:'Geist',system-ui,sans-serif;
+      --font-mono:'DM Mono',monospace;
+      --radius:10px;
+      --shadow:0 1px 3px rgba(0,0,0,0.06),0 1px 2px rgba(0,0,0,0.04);
+      --shadow-md:0 4px 12px rgba(0,0,0,0.08),0 2px 4px rgba(0,0,0,0.04);
+    }
+    html,body,#root{height:100%;width:100%;}
+    body{background:var(--bg);color:var(--text);font-family:var(--font-sans);font-size:14px;line-height:1.6;overflow:hidden;}
+    @keyframes fadeUp{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:translateY(0);}}
+    @keyframes fadeIn{from{opacity:0;}to{opacity:1;}}
+    @keyframes shimmer{0%{background-position:-200% 0;}100%{background-position:200% 0;}}
+    @keyframes spin{to{transform:rotate(360deg);}}
+    @keyframes msgIn{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
+    ::-webkit-scrollbar{width:4px;height:4px;}
+    ::-webkit-scrollbar-track{background:transparent;}
+    ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px;}
+    button,input,textarea,select{font-family:inherit;}
+    textarea:focus,input:focus{outline:none;}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback, useMemo } = React;
+const API = "http://localhost:8000";
+
+// ── Utilities ─────────────────────────────────────────────────
+const fileIcon = (name) => {
+  const ext = name.split('.').pop().toLowerCase();
+  if (ext === 'pdf') return '📄';
+  if (['jpg','jpeg','png','webp'].includes(ext)) return '🖼️';
+  if (ext === 'docx') return '📝';
+  return '📎';
+};
+
+// ── Upload Zone ───────────────────────────────────────────────
+function UploadZone({ onUploaded }) {
+  const [dragging, setDragging] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState('');
+  const inputRef = useRef(null);
+
+  const upload = async (files) => {
+    if (!files.length) return;
+    setLoading(true);
+    setStatus('Processing documents...');
+    const form = new FormData();
+    for (const f of files) form.append('files', f);
+    try {
+      const res = await fetch(`${API}/upload`, { method: 'POST', body: form });
+      const data = await res.json();
+      const ok = data.results.filter(r => r.status === 'ok');
+      const err = data.results.filter(r => r.status !== 'ok');
+      setStatus(`✓ ${ok.length} doc${ok.length !== 1 ? 's' : ''} ready${err.length ? `, ${err.length} failed` : ''}`);
+      onUploaded();
+      setTimeout(() => setStatus(''), 3000);
+    } catch(e) {
+      setStatus('Upload failed — is the backend running?');
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div
+      onDragOver={e => { e.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={e => { e.preventDefault(); setDragging(false); upload([...e.dataTransfer.files]); }}
+      onClick={() => !loading && inputRef.current?.click()}
+      style={{
+        border: `1.5px dashed ${dragging ? 'var(--accent)' : 'var(--border2)'}`,
+        borderRadius: 10,
+        padding: '20px 16px',
+        textAlign: 'center',
+        cursor: loading ? 'default' : 'pointer',
+        background: dragging ? 'var(--accent-bg)' : 'var(--bg2)',
+        transition: 'all 0.15s',
+        marginBottom: 12,
+      }}
+    >
+      <input ref={inputRef} type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.docx" style={{display:'none'}}
+        onChange={e => upload([...e.target.files])} />
+      {loading ? (
+        <div style={{color:'var(--text2)',fontSize:12}}>
+          <div style={{width:14,height:14,border:'2px solid var(--accent)',borderTopColor:'transparent',borderRadius:'50%',animation:'spin 0.6s linear infinite',margin:'0 auto 6px'}}/>
+          {status}
+        </div>
+      ) : status ? (
+        <div style={{color:'var(--green)',fontSize:12,fontWeight:500}}>{status}</div>
+      ) : (
+        <div>
+          <div style={{fontSize:18,marginBottom:4}}>＋</div>
+          <div style={{fontSize:12,color:'var(--text2)'}}>Drop files or click to upload</div>
+          <div style={{fontSize:11,color:'var(--text3)',marginTop:2}}>PDF · DOCX · Images</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Document List ─────────────────────────────────────────────
+function DocList({ docs, selectedIds, onToggle, onDelete, onRefresh }) {
+  if (!docs.length) return (
+    <div style={{fontSize:12,color:'var(--text3)',textAlign:'center',padding:'12px 0'}}>
+      No documents yet
+    </div>
+  );
+  return (
+    <div style={{display:'flex',flexDirection:'column',gap:4}}>
+      {docs.map(doc => {
+        const selected = selectedIds.includes(doc.doc_id);
+        return (
+          <div key={doc.doc_id} style={{
+            display:'flex',alignItems:'center',gap:8,
+            padding:'7px 10px',borderRadius:8,
+            background: selected ? 'var(--accent-bg)' : 'transparent',
+            border: `1px solid ${selected ? 'var(--accent-border)' : 'transparent'}`,
+            transition:'all 0.15s',cursor:'pointer',
+          }}
+            onClick={() => onToggle(doc.doc_id)}
+          >
+            <span style={{fontSize:14,flexShrink:0}}>{fileIcon(doc.filename)}</span>
+            <div style={{flex:1,minWidth:0}}>
+              <div style={{fontSize:12,fontWeight:500,color:selected?'var(--accent)':'var(--text)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                {doc.filename}
+              </div>
+              <div style={{fontSize:10,color:'var(--text3)'}}>{doc.chunk_count} passages</div>
+            </div>
+            <button onClick={e => { e.stopPropagation(); onDelete(doc.doc_id); onRefresh(); }} style={{
+              background:'none',border:'none',color:'var(--text3)',cursor:'pointer',
+              fontSize:14,padding:'2px 4px',borderRadius:4,flexShrink:0,
+              transition:'color 0.15s',
+            }}
+              onMouseEnter={e => e.target.style.color='var(--red)'}
+              onMouseLeave={e => e.target.style.color='var(--text3)'}
+            >×</button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Source Citation Card ──────────────────────────────────────
+function SourceCard({ chunk, index }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div style={{
+      background:'var(--highlight)',
+      border:`1px solid var(--highlight-border)`,
+      borderRadius:8,padding:'8px 12px',fontSize:12,
+      animation:'fadeIn 0.2s ease',
+    }}>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:expanded?6:0}}>
+        <div style={{fontWeight:500,color:'#92700a'}}>
+          [{index+1}] {chunk.filename} · p.{chunk.page}
+          <span style={{marginLeft:6,fontSize:10,color:'#b08830',fontFamily:'var(--font-mono)'}}>
+            {Math.round(chunk.score*100)}% match
+          </span>
+        </div>
+        <button onClick={() => setExpanded(!expanded)} style={{
+          background:'none',border:'none',color:'#92700a',cursor:'pointer',
+          fontSize:11,padding:'1px 4px',
+        }}>
+          {expanded ? '▲ less' : '▼ more'}
+        </button>
+      </div>
+      {expanded && (
+        <div style={{
+          borderTop:'1px solid var(--highlight-border)',paddingTop:6,marginTop:2,
+          color:'#5a4a1a',lineHeight:1.6,fontFamily:'var(--font-mono)',fontSize:11,
+          maxHeight:160,overflowY:'auto',
+        }}>
+          {chunk.text}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Chat Message ──────────────────────────────────────────────
+function ChatMessage({ msg }) {
+  const isUser = msg.role === 'user';
+  return (
+    <div style={{
+      animation:'msgIn 0.2s ease',
+      marginBottom:20,
+    }}>
+      <div style={{
+        display:'flex',alignItems:'center',gap:6,marginBottom:6,
+      }}>
+        <div style={{
+          width:20,height:20,borderRadius:'50%',flexShrink:0,
+          background: isUser ? 'var(--text)' : 'var(--accent)',
+          display:'flex',alignItems:'center',justifyContent:'center',
+          fontSize:10,color:'white',fontWeight:500,
+        }}>
+          {isUser ? 'U' : 'AI'}
+        </div>
+        <span style={{fontSize:12,fontWeight:500,color:'var(--text2)'}}>
+          {isUser ? 'You' : 'DocuMind'}
+        </span>
+        {msg.scope && !isUser && (
+          <span style={{
+            fontSize:10,color:'var(--text3)',
+            background:'var(--bg2)',padding:'1px 6px',borderRadius:10,
+            border:'1px solid var(--border)',
+          }}>
+            {msg.scope}
+          </span>
+        )}
+      </div>
+
+      {isUser ? (
+        <div style={{
+          marginLeft:26,fontSize:14,color:'var(--text)',lineHeight:1.7,
+          fontFamily:'var(--font-serif)',
+        }}>
+          {msg.content}
+        </div>
+      ) : (
+        <div style={{marginLeft:26}}>
+          <div style={{
+            fontSize:14,color:'var(--text)',lineHeight:1.8,marginBottom: msg.sources?.length ? 10 : 0,
+            whiteSpace:'pre-wrap',
+          }}>
+            {msg.content}
+            {msg.streaming && (
+              <span style={{
+                display:'inline-block',width:2,height:14,
+                background:'var(--accent)',marginLeft:2,
+                verticalAlign:'text-bottom',
+                animation:'shimmer 1s ease infinite',
+              }}/>
+            )}
+          </div>
+          {msg.sources?.length > 0 && (
+            <div style={{display:'flex',flexDirection:'column',gap:6}}>
+              <div style={{fontSize:11,color:'var(--text3)',fontWeight:500,letterSpacing:'0.04em'}}>
+                SOURCES
+              </div>
+              {msg.sources.map((s,i) => <SourceCard key={i} chunk={s} index={i}/>)}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Export Modal ──────────────────────────────────────────────
+function ExportModal({ summary, onClose }) {
+  const copy = () => { navigator.clipboard.writeText(summary); };
+  return (
+    <div onClick={onClose} style={{
+      position:'fixed',inset:0,background:'rgba(0,0,0,0.4)',
+      backdropFilter:'blur(4px)',zIndex:100,
+      display:'flex',alignItems:'center',justifyContent:'center',
+      padding:20,
+    }}>
+      <div onClick={e=>e.stopPropagation()} style={{
+        background:'var(--surface)',border:'1px solid var(--border)',
+        borderRadius:14,padding:28,width:600,maxWidth:'95vw',maxHeight:'80vh',
+        display:'flex',flexDirection:'column',gap:16,
+        boxShadow:'var(--shadow-md)',animation:'fadeUp 0.2s ease',
+      }}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+          <div style={{fontFamily:'var(--font-serif)',fontSize:18,fontWeight:500}}>Session Summary</div>
+          <button onClick={onClose} style={{background:'none',border:'none',cursor:'pointer',fontSize:18,color:'var(--text2)'}}>×</button>
+        </div>
+        <div style={{flex:1,overflowY:'auto',lineHeight:1.8,whiteSpace:'pre-wrap',fontSize:13,color:'var(--text)',fontFamily:'var(--font-serif)'}}>
+          {summary}
+        </div>
+        <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}>
+          <button onClick={copy} style={{
+            background:'var(--bg2)',border:'1px solid var(--border)',
+            padding:'8px 16px',borderRadius:8,cursor:'pointer',fontSize:13,
+            transition:'all 0.15s',
+          }}>Copy</button>
+          <button onClick={onClose} style={{
+            background:'var(--accent)',border:'none',color:'white',
+            padding:'8px 16px',borderRadius:8,cursor:'pointer',fontSize:13,
+            transition:'opacity 0.15s',
+          }}>Done</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Main App ──────────────────────────────────────────────────
+function App() {
+  const [docs, setDocs] = useState([]);
+  const [selectedIds, setSelectedIds] = useState([]); // empty = all docs
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [exportModal, setExportModal] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const chatBottomRef = useRef(null);
+  const textareaRef = useRef(null);
+
+  const fetchDocs = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/documents`);
+      const data = await res.json();
+      setDocs(data.documents);
+    } catch {}
+  }, []);
+
+  useEffect(() => { fetchDocs(); }, []);
+
+  useEffect(() => {
+    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const toggleDoc = (id) => {
+    setSelectedIds(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    );
+  };
+
+  const deleteDoc = async (id) => {
+    await fetch(`${API}/documents/${id}`, { method: 'DELETE' });
+    setSelectedIds(prev => prev.filter(x => x !== id));
+  };
+
+  const scopeLabel = useMemo(() => {
+    if (!selectedIds.length) return 'All documents';
+    const names = selectedIds.map(id => docs.find(d => d.doc_id === id)?.filename || id);
+    return names.length === 1 ? names[0] : `${names.length} docs`;
+  }, [selectedIds, docs]);
+
+  const sendMessage = async () => {
+    const q = input.trim();
+    if (!q || loading || !docs.length) return;
+
+    setInput('');
+    setLoading(true);
+
+    const userMsg = { role: 'user', content: q };
+    setMessages(prev => [...prev, userMsg]);
+
+    // Add streaming AI message
+    const aiMsgId = Date.now();
+    setMessages(prev => [...prev, {
+      id: aiMsgId, role: 'assistant', content: '', sources: [], streaming: true,
+      scope: scopeLabel,
+    }]);
+
+    try {
+      const res = await fetch(`${API}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: q,
+          doc_ids: selectedIds.length ? selectedIds : null,
+          history: messages.slice(-10).map(m => ({ role: m.role, content: m.content })),
+        }),
+      });
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          try {
+            const evt = JSON.parse(line.slice(6));
+            if (evt.type === 'sources') {
+              setMessages(prev => prev.map(m =>
+                m.id === aiMsgId ? { ...m, sources: evt.chunks } : m
+              ));
+            } else if (evt.type === 'token') {
+              setMessages(prev => prev.map(m =>
+                m.id === aiMsgId ? { ...m, content: m.content + evt.text } : m
+              ));
+            } else if (evt.type === 'done') {
+              setMessages(prev => prev.map(m =>
+                m.id === aiMsgId ? { ...m, streaming: false } : m
+              ));
+            }
+          } catch {}
+        }
+      }
+    } catch(e) {
+      setMessages(prev => prev.map(m =>
+        m.id === aiMsgId ? { ...m, content: 'Error connecting to backend.', streaming: false } : m
+      ));
+    }
+
+    setLoading(false);
+  };
+
+  const exportSummary = async () => {
+    if (!messages.length) return;
+    setExporting(true);
+    try {
+      const res = await fetch(`${API}/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          history: messages.map(m => ({ role: m.role, content: m.content })),
+          doc_names: docs.map(d => d.filename),
+        }),
+      });
+      const data = await res.json();
+      setExportModal(data.summary);
+    } catch {}
+    setExporting(false);
+  };
+
+  const onKey = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  };
+
+  return (
+    <div style={{display:'flex',height:'100vh',background:'var(--bg)'}}>
+
+      {/* ── Sidebar ── */}
+      <div style={{
+        width:260,flexShrink:0,
+        borderRight:'1px solid var(--border)',
+        display:'flex',flexDirection:'column',
+        background:'var(--surface)',
+        overflow:'hidden',
+      }}>
+        {/* Logo */}
+        <div style={{padding:'20px 18px 16px',borderBottom:'1px solid var(--border)'}}>
+          <div style={{
+            fontFamily:'var(--font-serif)',fontSize:20,fontWeight:500,
+            letterSpacing:'-0.02em',color:'var(--text)',
+          }}>
+            Docu<span style={{color:'var(--accent)'}}>Mind</span>
+          </div>
+          <div style={{fontSize:11,color:'var(--text3)',marginTop:1}}>AI Document Analysis</div>
+        </div>
+
+        {/* Upload */}
+        <div style={{padding:'14px 14px 8px'}}>
+          <UploadZone onUploaded={fetchDocs}/>
+        </div>
+
+        {/* Docs */}
+        <div style={{flex:1,overflowY:'auto',padding:'0 14px'}}>
+          {docs.length > 0 && (
+            <div style={{marginBottom:8}}>
+              <div style={{
+                fontSize:10,color:'var(--text3)',fontWeight:500,
+                letterSpacing:'0.08em',textTransform:'uppercase',
+                padding:'4px 2px',marginBottom:4,
+                display:'flex',justifyContent:'space-between',alignItems:'center',
+              }}>
+                <span>Documents ({docs.length})</span>
+                {selectedIds.length > 0 && (
+                  <button onClick={() => setSelectedIds([])} style={{
+                    background:'none',border:'none',cursor:'pointer',
+                    fontSize:10,color:'var(--accent)',padding:0,
+                  }}>Clear filter</button>
+                )}
+              </div>
+              <DocList
+                docs={docs}
+                selectedIds={selectedIds}
+                onToggle={toggleDoc}
+                onDelete={deleteDoc}
+                onRefresh={fetchDocs}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div style={{padding:'12px 14px',borderTop:'1px solid var(--border)'}}>
+          <button
+            onClick={exportSummary}
+            disabled={!messages.length || exporting}
+            style={{
+              width:'100%',padding:'8px',borderRadius:8,
+              background: messages.length ? 'var(--accent)' : 'var(--bg2)',
+              border:'none',
+              color: messages.length ? 'white' : 'var(--text3)',
+              cursor: messages.length ? 'pointer' : 'default',
+              fontSize:12,fontWeight:500,transition:'opacity 0.15s',
+              opacity: exporting ? 0.7 : 1,
+            }}
+          >
+            {exporting ? 'Generating...' : '↓ Export Summary'}
+          </button>
+        </div>
+      </div>
+
+      {/* ── Main Chat ── */}
+      <div style={{flex:1,display:'flex',flexDirection:'column',overflow:'hidden',minWidth:0}}>
+
+        {/* Topbar */}
+        <div style={{
+          padding:'14px 24px',borderBottom:'1px solid var(--border)',
+          background:'var(--surface)',
+          display:'flex',alignItems:'center',justifyContent:'space-between',
+          flexShrink:0,
+        }}>
+          <div>
+            <div style={{fontSize:14,fontWeight:500,color:'var(--text)'}}>
+              {selectedIds.length === 0
+                ? docs.length ? 'All documents' : 'No documents loaded'
+                : scopeLabel}
+            </div>
+            <div style={{fontSize:11,color:'var(--text3)'}}>
+              {selectedIds.length === 0
+                ? docs.length ? `Searching across ${docs.length} doc${docs.length!==1?'s':''}` : 'Upload documents to begin'
+                : `Filtered to ${selectedIds.length} doc${selectedIds.length!==1?'s':''}`}
+            </div>
+          </div>
+          {messages.length > 0 && (
+            <button onClick={() => setMessages([])} style={{
+              background:'none',border:'1px solid var(--border)',
+              color:'var(--text2)',padding:'5px 12px',borderRadius:7,
+              cursor:'pointer',fontSize:12,transition:'all 0.15s',
+            }}
+              onMouseEnter={e=>{e.currentTarget.style.borderColor='var(--border2)';e.currentTarget.style.color='var(--text)';}}
+              onMouseLeave={e=>{e.currentTarget.style.borderColor='var(--border)';e.currentTarget.style.color='var(--text2)';}}
+            >
+              Clear chat
+            </button>
+          )}
+        </div>
+
+        {/* Messages */}
+        <div style={{flex:1,overflowY:'auto',padding:'28px 32px',maxWidth:820,width:'100%',margin:'0 auto',alignSelf:'center',boxSizing:'border-box'}}>
+          {messages.length === 0 ? (
+            <div style={{
+              height:'100%',display:'flex',flexDirection:'column',
+              alignItems:'center',justifyContent:'center',gap:12,
+              animation:'fadeIn 0.4s ease',
+            }}>
+              <div style={{fontFamily:'var(--font-serif)',fontSize:28,color:'var(--border2)',fontStyle:'italic'}}>
+                Ask anything
+              </div>
+              <div style={{fontSize:13,color:'var(--text3)',textAlign:'center',lineHeight:1.8,maxWidth:320}}>
+                Upload documents on the left, then ask questions.<br/>
+                Click a document to filter your search scope.
+              </div>
+              {docs.length > 0 && (
+                <div style={{
+                  display:'flex',flexWrap:'wrap',gap:8,justifyContent:'center',
+                  maxWidth:400,marginTop:8,
+                }}>
+                  {[
+                    'Summarize the key findings',
+                    'What are the main conclusions?',
+                    'List the most important dates',
+                    'What methodology was used?',
+                  ].map(s => (
+                    <button key={s} onClick={() => { setInput(s); textareaRef.current?.focus(); }} style={{
+                      background:'var(--bg2)',border:'1px solid var(--border)',
+                      color:'var(--text2)',padding:'6px 12px',borderRadius:20,
+                      cursor:'pointer',fontSize:12,transition:'all 0.15s',
+                    }}
+                      onMouseEnter={e=>{e.currentTarget.style.borderColor='var(--accent)';e.currentTarget.style.color='var(--accent)';}}
+                      onMouseLeave={e=>{e.currentTarget.style.borderColor='var(--border)';e.currentTarget.style.color='var(--text2)';}}
+                    >{s}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              {messages.map((m, i) => <ChatMessage key={i} msg={m}/>)}
+              <div ref={chatBottomRef}/>
+            </>
+          )}
+        </div>
+
+        {/* Input */}
+        <div style={{
+          padding:'16px 24px 20px',
+          borderTop:'1px solid var(--border)',
+          background:'var(--surface)',
+          flexShrink:0,
+        }}>
+          <div style={{
+            maxWidth:820,margin:'0 auto',
+            display:'flex',gap:10,alignItems:'flex-end',
+          }}>
+            <div style={{
+              flex:1,border:'1px solid var(--border)',borderRadius:10,
+              background:'var(--bg)',overflow:'hidden',
+              transition:'border-color 0.15s',
+              boxShadow:'var(--shadow)',
+            }}
+              onFocus={() => {}} // handled inside
+            >
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={e => {
+                  setInput(e.target.value);
+                  e.target.style.height='auto';
+                  e.target.style.height=Math.min(e.target.scrollHeight,160)+'px';
+                }}
+                onKeyDown={onKey}
+                onFocus={e=>e.currentTarget.parentElement.style.borderColor='var(--accent)'}
+                onBlur={e=>e.currentTarget.parentElement.style.borderColor='var(--border)'}
+                placeholder={docs.length ? "Ask a question about your documents..." : "Upload documents first..."}
+                disabled={loading || !docs.length}
+                rows={1}
+                style={{
+                  width:'100%',border:'none',background:'transparent',
+                  padding:'11px 14px',resize:'none',
+                  fontSize:14,lineHeight:1.6,color:'var(--text)',
+                  display:'block',
+                  opacity: !docs.length ? 0.5 : 1,
+                }}
+              />
+            </div>
+            <button
+              onClick={sendMessage}
+              disabled={loading || !input.trim() || !docs.length}
+              style={{
+                width:40,height:40,borderRadius:9,flexShrink:0,
+                background: (input.trim()&&docs.length&&!loading) ? 'var(--accent)' : 'var(--bg2)',
+                border:`1px solid ${(input.trim()&&docs.length&&!loading) ? 'var(--accent)' : 'var(--border)'}`,
+                color: (input.trim()&&docs.length&&!loading) ? 'white' : 'var(--text3)',
+                cursor: (input.trim()&&docs.length&&!loading) ? 'pointer' : 'default',
+                fontSize:16,display:'flex',alignItems:'center',justifyContent:'center',
+                transition:'all 0.15s',
+              }}
+            >
+              {loading ? (
+                <div style={{width:12,height:12,border:'2px solid currentColor',borderTopColor:'transparent',borderRadius:'50%',animation:'spin 0.6s linear infinite'}}/>
+              ) : '↑'}
+            </button>
+          </div>
+          <div style={{maxWidth:820,margin:'6px auto 0',fontSize:11,color:'var(--text3)',textAlign:'center'}}>
+            {selectedIds.length > 0 ? `Searching in: ${scopeLabel}` : 'Searching all documents'} · Enter to send · Shift+Enter for new line
+          </div>
+        </div>
+      </div>
+
+      {exportModal && <ExportModal summary={exportModal} onClose={() => setExportModal(null)}/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
